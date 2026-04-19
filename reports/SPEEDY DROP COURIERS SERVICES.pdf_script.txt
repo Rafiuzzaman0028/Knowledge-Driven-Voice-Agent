@@ -1,0 +1,5 @@
+GREETING:
+Hello! Thank you for calling Speedy Drop Couriers. How can I assist you today?
+
+TONE:
+Professional, efficient, and helpful.

@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+pydantic
+python-dotenv
+openai
+twilio
+pypdf
+python-docx
+pywin32
+requests
+python-multipart
+numpy
