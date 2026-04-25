@@ -116,24 +116,24 @@
 #     vr.redirect("/voice")
 #     return Response(content=str(vr), media_type="text/xml")
 
-import os
-from fastapi import FastAPI, UploadFile, File, Request
+from fastapi import FastAPI, UploadFile, File, Request, Form
 from dotenv import load_dotenv
 from pydantic import BaseModel
+import os
 
 from app.extractor import extract_text
 from app.report_generator import generate_ai_report
 from app.script_generator import generate_voice_script
 from app.rag_answer import generate_answer
+from app.db_mock import save_tenant
 
 # Twilio voice handlers
 from app.voice_webhook import voice_entry, voice_process
 
 # Call tracking
-from app.transcript_store import get_transcript, clear_call
+from app.transcript_store import get_transcript, clear_call, reset_call_state
 from app.call_logger import save_call_log
 from app.call_summary import generate_summary
-from app.transcript_store import get_transcript, clear_call, reset_call_state
 
 # ------------------ INIT ------------------
 
@@ -150,7 +150,12 @@ os.makedirs("call_logs", exist_ok=True)
 # =====================================================
 
 @app.post("/upload-doc/")
-async def upload_doc(file: UploadFile = File(...)):
+async def upload_doc(
+    file: UploadFile = File(...),
+    business_name: str = Form(...),
+    twilio_phone_number: str = Form(...),
+    manager_phone: str = Form(...)
+):
 
     file_path = f"uploads/{file.filename}"
 
@@ -167,21 +172,38 @@ async def upload_doc(file: UploadFile = File(...)):
     # Generate voice assistant script
     script = generate_voice_script(report)
 
-    # Save history versions
+    # Save history versions (optional, but good for backups)
     with open(f"reports/{file.filename}_report.txt", "w", encoding="utf-8") as f:
         f.write(report)
 
     with open(f"reports/{file.filename}_script.txt", "w", encoding="utf-8") as f:
         f.write(script)
 
-    # Save CURRENT active config
+    # Save to our multi-tenant DB instead of just `current_report.txt`
+    tenant_id = save_tenant(
+        twilio_phone_number=twilio_phone_number,
+        business_name=business_name,
+        manager_phone=manager_phone,
+        report_text=report,
+        script_text=script
+    )
+
+    # For backward compatibility during transition, we can still write to current_report
+    # But ideally, we rely entirely on the DB now.
     with open("reports/current_report.txt", "w", encoding="utf-8") as f:
         f.write(report)
 
     with open("reports/current_script.txt", "w", encoding="utf-8") as f:
         f.write(script)
 
-    return {"message": "Document processed. AI agent updated."}
+    from app.db_mock import get_tenant_by_twilio_number
+    tenant_profile = get_tenant_by_twilio_number(twilio_phone_number)
+
+    return {
+        "message": "Document processed. AI agent updated.", 
+        "tenant_id": tenant_id,
+        "tenant_profile": tenant_profile
+    }
 
 
 # =====================================================
@@ -229,6 +251,8 @@ async def voice_process_route(request: Request):
     return await voice_process(request)
 
 
+from app.db_mock import save_tenant, save_db_call_log, get_tenant_by_twilio_number
+
 # =====================================================
 # CALL END → SAVE LOG + SUMMARY
 # =====================================================
@@ -238,14 +262,46 @@ async def call_end(request: Request):
 
     form = await request.form()
     call_id = form.get("CallSid")
+    to_number = form.get("To", "")
+    from_number = form.get("From", "")
 
     transcript = get_transcript(call_id)
 
-    # Save transcript file
-    save_call_log(call_id, transcript)
+    tenant = get_tenant_by_twilio_number(to_number) or get_tenant_by_twilio_number(from_number)
+    caller_phone = from_number if get_tenant_by_twilio_number(to_number) else to_number
+    tenant_id = tenant["tenant_id"] if tenant else "unknown_tenant"
+
+    # Save transcript file to DB
+    save_db_call_log(tenant_id, caller_phone, call_id, transcript)
 
     # Generate AI summary
     summary = generate_summary(call_id, transcript)
+
+    # Convert transcript string to JSON array format
+    transcript_array = []
+    for line in transcript.split("\n"):
+        if line.startswith("User: "):
+            transcript_array.append({"role": "user", "content": line.replace("User: ", "", 1)})
+        elif line.startswith("AI: "):
+            transcript_array.append({"role": "assistant", "content": line.replace("AI: ", "", 1)})
+
+    # Fetch order (if any)
+    from app.db_mock import get_order_by_call_id
+    import json
+    order = get_order_by_call_id(call_id)
+    
+    # ALWAYS save the call details, even if no order was placed
+    os.makedirs(f"saved_orders/{tenant_id}", exist_ok=True)
+    combined_data = {
+        "call_id": call_id,
+        "tenant_id": tenant_id,
+        "caller_phone": caller_phone,
+        "order_details": order.get("order_data") if order else None,
+        "call_summary": summary,
+        "transcript": transcript_array
+    }
+    with open(f"saved_orders/{tenant_id}/{call_id}_record.json", "w", encoding="utf-8") as f:
+        json.dump(combined_data, f, indent=4)
 
     # Clear memory
     clear_call(call_id)
@@ -258,3 +314,28 @@ async def call_end(request: Request):
 @app.get("/live-transcript/{call_id}")
 async def live_transcript(call_id: str):
     return {"transcript": get_transcript(call_id)}
+
+
+# =====================================================
+# INDEPENDENT BACKEND API (For your Backend Developer)
+# =====================================================
+
+@app.get("/api/orders/{tenant_id}")
+async def get_tenant_orders(tenant_id: str):
+    """
+    Allows an independent backend to fetch all call records 
+    (orders, summaries, and transcripts) for a specific business.
+    """
+    import json
+    records = []
+    folder_path = f"saved_orders/{tenant_id}"
+    if os.path.exists(folder_path):
+        for filename in os.listdir(folder_path):
+            if filename.endswith(".json"):
+                with open(f"{folder_path}/{filename}", "r", encoding="utf-8") as f:
+                    try:
+                        data = json.load(f)
+                        records.append(data)
+                    except json.JSONDecodeError:
+                        continue
+    return {"tenant_id": tenant_id, "call_records": records}

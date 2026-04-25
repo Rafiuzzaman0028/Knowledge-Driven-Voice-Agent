@@ -59,4 +59,9 @@ def extract_text(file_path: str) -> str:
         converted_path = convert_doc_to_docx(file_path)
         return extract_text_from_docx(converted_path)
 
-    raise ValueError("Unsupported file type. Only PDF, DOC, DOCX are allowed.")
+    # TXT
+    if ext == ".txt":
+        with open(file_path, "r", encoding="utf-8") as f:
+            return f.read()
+
+    raise ValueError("Unsupported file type. Only PDF, DOC, DOCX, TXT are allowed.")

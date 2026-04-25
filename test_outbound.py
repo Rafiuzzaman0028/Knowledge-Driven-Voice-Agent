@@ -44,7 +44,9 @@ def make_test_call():
         call = client.calls.create(
             to=customer_number,
             from_=twilio_number,
-            url=webhook_url
+            url=webhook_url,
+            status_callback=f"{base_url}/call-end",
+            status_callback_event=["completed"]
         )
 
         print(f" Call successfully initiated!")

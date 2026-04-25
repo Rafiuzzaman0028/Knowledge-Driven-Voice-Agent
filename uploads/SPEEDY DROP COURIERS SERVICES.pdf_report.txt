@@ -1,0 +1,32 @@
+# Speedy Drop Couriers - Knowledge Base Report
+
+## Company Overview
+Speedy Drop Couriers is a premium last-mile delivery and localized courier service that operates exclusively within the metropolitan area. We specialize in providing the fastest turnaround time for local businesses, offering services such as same-day delivery, secure document transport, and fragile item handling.
+
+## Services
+1. **Standard Delivery**: Packages picked up and delivered within 24 hours.
+2. **Express Delivery**: Packages picked up and delivered within 4 hours.
+3. **Secure Document Courier**: Transport for sensitive legal or business documents. Requires recipient signature and ID check.
+
+## Pricing
+- **Standard Delivery**: $15 base fee.
+- **Express Delivery**: $35 base fee.
+- **Secure Document Courier**: $50 fixed fee.
+- **Oversized Items** (over 10kg): Additional $10 to any rate.
+
+## Policies
+- **Refunds**: A 50% refund is issued if a package is not delivered within the promised timeframe, unless the delay is due to weather or restricted building access.
+- **Prohibited Items**: We do not deliver hazardous materials, live animals, or perishables.
+
+## FAQs
+- **Can I change the delivery address after shipping?**
+  No, once a package is dispatched, the delivery address cannot be modified for security reasons.
+
+- **How do you handle fragile items?**
+  We provide specialized padding for fragile items free of charge, but they must be labeled "FRAGILE" at pickup.
+
+- **What are your operational hours?**
+  We operate Monday to Friday, from 8:00 AM to 8:00 PM. We do not deliver on weekends.
+
+## Tone of Speaking
+The tone should be professional, extremely efficient, crisp, and helpful. Always convey expertise in logistics and a commitment to valuing the customer's time.

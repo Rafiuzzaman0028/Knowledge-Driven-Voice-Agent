@@ -7,21 +7,24 @@ import json
 
 load_dotenv()
 
-def generate_answer(question: str, report_path: str, script_path: str, call_id: str):
+def generate_answer(question: str, report_text: str, script_text: str, call_id: str):
 
     client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
     model = os.getenv("LLM_MODEL")
 
-    # 1. Local Disk Reads (In production, cache these or use a DB)
-    with open(report_path, "r", encoding="utf-8") as f:
-        report_text = f.read()
-    with open(script_path, "r", encoding="utf-8") as f:
-        script_text = f.read()
-
-    # 2. Local State & Context
+    # 1. Local State & Context
     transcript = get_transcript(call_id)
     state = get_call_state(call_id)
     relevant_chunk = find_relevant_chunk(question, report_text)
+
+    # Extract only the TONE part to prevent LLM from repeating the greeting
+    try:
+        if "TONE:" in script_text:
+            tone_instruction = script_text.split("TONE:")[1].strip()
+        else:
+            tone_instruction = script_text
+    except Exception:
+        tone_instruction = "Professional and helpful."
 
     # 3. SINGLE SHOT LLM CALL (Compresses Intent, Extract, & Answer into 1 turn)
     system_prompt = f"""
@@ -33,11 +36,11 @@ Categorize the user's latest turn into ONE of these intents: "order_add", "order
 - If 'order_add': Extract items to the 'extracted_items' list. Draft a 'speak_reply' confirming the item.
 - If 'order_confirm': 'speak_reply' should confirm their order.
 - If 'order_cancel': 'speak_reply' should agree to cancel.
-- If 'escalation': 'speak_reply' should explicitly say "Please hold while I transfer you to a human."
-- If 'faq': Answer their question strictly based on the BUSINESS KNOWLEDGE. DO NOT makeup facts. 
+- If 'escalation': Choose this ONLY IF the user explicitly asks to speak to a human, manager, or representative, or if they are extremely angry. 'speak_reply' should explicitly say "Please hold while I transfer you to a human."
+- If 'faq': Answer their question strictly based on the BUSINESS KNOWLEDGE. If the user's speech is unclear, confusing, or doesn't make sense (e.g., misheard speech), categorize as 'faq' and politely ask them to clarify. DO NOT makeup facts.
 
 Follow this TONE explicitly for your 'speak_reply':
-{script_text}
+{tone_instruction}
 
 BUSINESS KNOWLEDGE:
 {relevant_chunk}

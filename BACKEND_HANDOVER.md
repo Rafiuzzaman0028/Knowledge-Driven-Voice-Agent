@@ -1,64 +1,45 @@
 # SaaS Backend Handover & API Guide
 
-## 📡 System Overview
-This repository contains the **AI Core Microservice**. It is designed to sit between Twilio and OpenAI. Rather than relying on hard-coded IVR trees ("Press 1 for Sales"), it uses **Conversational RAG (Retrieval-Augmented Generation)** to dynamically determine the user's intent. 
+## 📡 System Overview & Project Scope
+This repository contains the **AI Core Microservice** for a Multi-Tenant Voice Agent SaaS. 
+It sits between Twilio (handling the phone lines) and OpenAI (handling the conversational intelligence). 
 
-The AI is functionally complete, but it is currently operating as a "Single-Tenant Prototype" using local `.txt` file storage. To prepare this for a production SaaS environment, you must attach this AI Engine to a primary Database (e.g., PostgreSQL, MongoDB) to enable multi-tenancy and persistent data storage.
-
----
-
-## 🛠️ Step 1: Replace Local File I/O with Database Queries
-Right now, the AI reads business rules from hardcoded local files (`reports/current_report.txt` and `reports/current_script.txt`). 
-
-**Your Task:**
-In `app/voice_webhook.py` (and `app/rag_answer.py`), intercept the incoming Twilio payload. Use the `To` phone number (the Twilio Business Number being dialed) to query your database. 
-- You must dynamically pass that specific business's `report_text` (Knowledge Base) and `script_text` (Tone/Greeting) into the AI functions instead of reading the local files on disk. This makes the system infinitely Multi-Tenant.
-
-## 🛍️ Step 2: Capture the Final Order JSON
-When a customer confirms their order, the AI mathematically extracts the requested items and outputs a clean JSON dictionary (e.g. `{"items": [{"name": "parcel", "quantity": 1}], "confirmed": True}`).
-
-**Your Task:**
-1. Open `app/voice_webhook.py` and scroll down to the `Order Confirmation Handling` section (around line 112).
-2. You will see `print("FINAL ORDER JSON:", result["order"])`. 
-3. Replace this `print` statement with your own logic to securely save that JSON payload to your database (e.g., `db.insert_order(business_id, caller_phone, result["order"])`).
-
-## 📞 Step 3: Dynamic Call Escalation (Transfers)
-If the customer asks to speak to a real person, the AI generates an `"escalation"` intent.
-
-**Your Task:**
-1. Open `app/voice_webhook.py` and scroll to the `Escalation Handling` section.
-2. Currently, it pulls `transfer_number = os.getenv("TRANSFER_NUMBER")`.
-3. You must replace this with a database lookup that finds the assigned "Manager Phone Number" for the specific business being called, allowing dynamic call-routing across hundreds of businesses.
-
-## 📝 Step 4: Transcript Logging Data
-During the call, the entire conversation is cached in server RAM (`app/transcript_store.py`). Once the caller hangs up, Twilio hits the `/call-end` Webhook.
-
-**Your Task:**
-1. Open `app/main.py` and locate the `@app.post("/call-end")` endpoint.
-2. Currently, it writes the transcript to a `.txt` file inside the `call_logs/` folder.
-3. Replace this file-writer with a database query that permanently saves the Call Log tied to the specific customer and business ID for historical analytics.
+**Architecture:** The AI operates as a completely independent, "Black Box" microservice. It manages its own internal database and file storage. **You do not need to touch, edit, or deploy any Python code.** Your backend will simply interface with this AI engine via standard REST APIs, exactly like you would with Stripe or OpenAI.
 
 ---
 
-## 🔌 API Endpoints
-If this AI microservice is deployed as its own isolated container, here are the core endpoints you will interface with:
+## 🔌 Core API Endpoints for Backend Integration
 
-### 1. `POST /upload-doc/`
-- **Purpose:** Ingests a raw `.pdf` or `.txt` business document via `multipart/form-data`.
-- **Backend Flow:** Whenever a business uploads a new menu or FAQ on your SaaS dashboard, stream the file to this endpoint so the AI automatically creates the system prompts (`report` and `script`).
+To build the SaaS Dashboard and manage businesses, you will exclusively use the following endpoints exposed by the AI Microservice:
 
-### 2. `POST /voice`
-- **Purpose:** The Twilio Entry Webhook.
-- **Backend Flow:** All Twilio Phone Numbers must be configured to point their **"A Call Comes In"** webhook URL to this endpoint.
+### 1. Onboarding a Business: `POST /upload-doc/`
+- **Purpose:** When a business user signs up on your dashboard, send their rules/menu document to this endpoint via `multipart/form-data`.
+- **Required Form Fields:** 
+  - `file`: The `.pdf`, `.docx`, or `.txt` document.
+  - `business_name`: String
+  - `twilio_phone_number`: String (Must be exact E.164 format, e.g., +15551234567)
+  - `manager_phone`: String (For human escalations)
+- **What it does:** The AI automatically ingests the document, generates a conversational persona, and saves the business profile to its internal database.
+- **Returns:** A JSON object containing the unique `tenant_id` and the generated AI profile. Save this `tenant_id` in your primary SaaS database!
 
-### 3. `POST /voice-process`
-- **Purpose:** The Twilio Processing Webhook. 
-- **Backend Flow:** Handles the ongoing conversation. The AI processes the transcript and returns Twilio TwiML `<Say>` strings.
+### 2. Fetching Orders: `GET /api/orders/{tenant_id}`
+- **Purpose:** Retrieve all finalized orders and call summaries for a specific business to display on your SaaS frontend.
+- **What it does:** When a customer places an order over the phone, the AI mathematically extracts a structured JSON cart and saves it. This endpoint returns all those JSON files.
+- **Returns:** A JSON array of all orders and call transcripts tied to that `tenant_id`.
 
-### 4. `POST /call-end`
-- **Purpose:** The Twilio Status Callback Webhook.
-- **Backend Flow:** Ensure Twilio is configured to hit this URL when a call drops or hangs up, so the server can wipe the temporary RAM variables and store the logs.
+### 3. Fetching Raw Logs: `GET /api/call-logs/{tenant_id}`
+- **Purpose:** Retrieve the raw, un-summarized conversation transcripts for analytics or monitoring.
+- **Returns:** A JSON array of call logs tied to the `tenant_id`.
 
-### 5. `GET /live-transcript/{call_id}`
-- **Purpose:** Monitor live calls.
-- **Backend Flow:** Use this to build a "Monitoring Dashboard" on your SaaS frontend so business owners can view exactly what the AI and the customer are saying to each other in real-time.
+---
+
+## 📞 Twilio Webhook Configuration
+
+To connect the phone lines to the AI, you must configure the business's Twilio Phone Number in the Twilio Console with the following Webhooks:
+
+1. **A Call Comes In:** Point this to `POST <AI_DOMAIN>/voice`
+   - *This triggers the AI to look up the business profile and say the greeting.*
+2. **Call Status Changes (Status Callback):** Point this to `POST <AI_DOMAIN>/call-end` (Select "Completed")
+   - *This is CRITICAL. It tells the AI the call has ended so it can generate the final JSON order and summary.*
+
+**(Note: The ongoing conversation logic is handled automatically via Twilio TwiML routing to `/voice-process`. You do not need to configure that in the dashboard).**
