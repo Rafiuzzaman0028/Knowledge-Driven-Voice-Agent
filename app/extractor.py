@@ -1,3 +1,24 @@
+<<<<<<< HEAD
+=======
+# from pypdf import PdfReader
+# from docx import Document
+
+# def extract_text(file_path: str) -> str:
+#     if file_path.endswith(".pdf"):
+#         reader = PdfReader(file_path)
+#         text = ""
+#         for page in reader.pages:
+#             text += page.extract_text() + "\n"
+#         return text
+
+#     elif file_path.endswith(".docx"):
+#         doc = Document(file_path)
+#         return "\n".join([para.text for para in doc.paragraphs])
+
+#     else:
+#         raise ValueError("Unsupported file type")
+
+>>>>>>> 108272368b09ce1dbae5fa86378a68c296436a4f
 import os
 from pypdf import PdfReader
 from docx import Document
@@ -59,9 +80,13 @@ def extract_text(file_path: str) -> str:
         converted_path = convert_doc_to_docx(file_path)
         return extract_text_from_docx(converted_path)
 
+<<<<<<< HEAD
     # TXT
     if ext == ".txt":
         with open(file_path, "r", encoding="utf-8") as f:
             return f.read()
 
     raise ValueError("Unsupported file type. Only PDF, DOC, DOCX, TXT are allowed.")
+=======
+    raise ValueError("Unsupported file type. Only PDF, DOC, DOCX are allowed.")
+>>>>>>> 108272368b09ce1dbae5fa86378a68c296436a4f
